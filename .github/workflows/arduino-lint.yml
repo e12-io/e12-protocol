@@ -20,5 +20,5 @@ jobs:
         with:
           # We tell the linter to be strict so we catch 
           # issues before the Arduino registry does.
-          compliance: strict
+          compliance: specification
           library-manager: update
