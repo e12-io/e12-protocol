@@ -1,6 +1,6 @@
 {
     "name": "e12_protocol",
-    "version": "0.0.1",
+    "version": "0.0.4",
     "description": "e12 protocol spec",
     "keywords": "",
     "dependencies": {},
