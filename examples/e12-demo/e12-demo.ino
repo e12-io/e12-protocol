@@ -23,73 +23,43 @@
 #include "e12_demo.h"
 #include "e12_variants.h"
 
+#define DEBUG 0
 #define E12_BUS_ADDRESS 0x30
-
+#define E12_INTR_PIN 3
 #define E12HQ_VENDOR_ID 42
 #define E12HQ_DEMO_PRODUCT_ID 42
 
+const byte ledPin = LED_BUILTIN;
+
+// Demo pin for relay control on the arduino shield
+const byte relayPin = 4;
+
+#ifdef DEBUG
+// Use the built-in LED for debugging purposes
+// e.g short blink when the timer/rtc interrupt fires
+const byte debug_ledPin = LED_BUILTIN;
+#endif
+
+// Create an instance of the e12_demo class with the 
+// specified vendor ID
+
 e12_demo demo(E12HQ_VENDOR_ID, E12HQ_VENDOR_ID);
 
-static volatile uint8_t event_flag = 0x00;
+#if !ARDUINO_ARCH_SAMD
+#error "This sketch requires an Arduino SAMD (SAMD21) board for RTCZero."
+#endif
 
-#if ARDUINO_RASPBERRY_PI_PICO
-struct repeating_timer timer_blink;
-struct repeating_timer timer_temp;
-bool timer_callback_blink(struct repeating_timer* t) {
-  event_flag |= 0x01;
-  return true;
-}
 
-bool timer_callback_temp(struct repeating_timer* t) {
-  event_flag |= (0x01 << 1);
-  return true;
-}
-#elif ARDUINO_SAMD_ZERO  //__SAMD21__
-#warning "SAMD_ZERO: Using fast_samd21 library for timers"
-#include <fast_samd21_tc3.h>
-#include <fast_samd21_tc4_tc5.h>
-
-#define LED_PIN LED_BUILTIN
-
-void TC4_Handler(void) {
-  static uint8_t temp_counter = 0;
-
-  // Blink event every 2 seconds (Flag bit 0x01)
-  event_flag |= 0x01;
-
-  // Temperature event every 60 second (Flag bit 0x02)
-  if (++temp_counter >= 30) {
-    event_flag |= (0x01 << 1);
-    temp_counter = 0;
+  volatile byte e12_read_msg = false;
+  volatile byte published_info = false;
+  void e12_intr_handler() {
+#ifdef DEBUG
+    digitalWrite(debug_ledPin, true);
+#endif
+    e12_read_msg = true;
   }
 
-  TC4->COUNT32.INTFLAG.bit.MC0 = 1;  // Clear interrupt
-}
-
-#endif
-
-#include <DallasTemperature.h>
-#include <OneWire.h>
-
-OneWire oneWire(ONE_WIRE_BUS);
-DallasTemperature sensors(&oneWire);
-
-#define E12_INTR_PIN 3
-
-#define DEBUG 1
-#ifdef DEBUG
-const byte ledPin = LED_BUILTIN;
-#endif
-
-volatile byte e12_read_msg = false;
-volatile byte published_info = false;
-void e12_intr_handler() {
-#ifdef DEBUG
-  digitalWrite(ledPin, true);
-#endif
-  e12_read_msg = true;
-}
-
+// Configure the interrupt pin for the e12 node
 static void e12_intr() {
 #if defined(ARDUINO_AVR_UNO)
   pinMode(E12_INTR_PIN, INPUT);  // Requires physical 10k resistor to GND
@@ -100,75 +70,76 @@ static void e12_intr() {
 }
 
 void setup() {
+  // Set the version of the demo firmware. 
+  // This is used by the e12 node to determine 
+  // if a firmware update is needed.
   const uint32_t version = 0x00010004;  // version 1.0.4
-#ifdef ARDUINO_RASPBERRY_PI_PICO
-  add_repeating_timer_ms(60000, timer_callback_blink, NULL, &timer_blink);
-  add_repeating_timer_ms(120000, timer_callback_temp, NULL, &timer_temp);
-#elif ARDUINO_SAMD_ZERO
-  fast_samd21_tc4_tc5_configure(2000000); // every 2 sec blink
+
+  Serial.begin(115200);
+  Serial.println(F("e12 Demo (version): 1.0.4"));
+
+  // Initialize the e12 demo
+  demo.begin(&Wire, E12_BUS_ADDRESS);
+
+  // Enable interrupt handling from e12 node
+  // once triggered,  read e12 message
+  e12_intr();
+
+  // the e12 node might be asleep, let trigger a
+  // wakeup to make sure
+  demo.wakeup_e12_node();
+
+  // e12 node acts as a bridge and enables control from 
+  // Matter or over local wifi. Define the pins available 
+  // for control. Pin is a virtual concept
+  demo.set_pin_out(ledPin);
+  demo.set_pin_out(relayPin);
 
   // enable MCU flashing by e12-node
   // you can do other fancy things like need for physically pressing
   // a button etc.
-
   demo.set_fwr_details(version, mcu_arch_t::ARCH_SAMD21,
                        mcu_flashing_protocol_t::PROTOCOL_BOSSA, true);
-#else
-#warning "No timer code defined for this board"
-#endif
 
-  Serial.begin(115200);
-  Serial.println(F("e12 Demo (version): 1.0.4"));
-  demo.begin(&Wire, E12_BUS_ADDRESS);
-  sensors.begin();
-
-  // enable interrupt handling
-  // once triggered then read e12 message
-  e12_intr();
-
-  // define the pins available for control
-  demo.set_pin_out(ledPin);
-  demo.set_pin_out(4); // relay pin on arduino shield
-
-  // here we activate the Wifi and ask e12 node to
+  // Set different e12 node properties to control its behavior.
+  // as an example here we activate the Wifi and ask e12 node to
   // always fetch its configaration from the server
-  //  e12_node_properties_t p = {.REFRESH_CONFIG = true, .ACTIVATE_WIFI = true};
   e12_node_properties_t p = {0};
   p.REFRESH_CONFIG = true;
   p.ACTIVATE_WIFI = true;
   demo.set_node_properties(&p);
-
-  // the e12 node might be already asleep, let trigger a 
-  // wakeup anyway 
-  demo.wakeup_e12_node();
 }
 
 void loop() {
-  uint32_t cmd = 0;
+  int32_t cmd = 0;
   if ((cmd = demo.demo()) >= 0) {
     switch (cmd) {
       // handle demo commands not part of standard handling
       // e.g library would not know/hard code the wifi auth
       // info
       case E12_SEND_WIFI_AUTH: {
+        
+        //Note: typically not a good idea to hard code your 
+        //wifi credentials in the firmware. This is just for demo purposes.
+        //e12-node has captive portal capabilities to allow user to 
+        //enter wifi credentials via a secure web page.
+
         E12_PRINTLN("Executing: e12 wifi auth exchange");
-        //        e12_auth_data_t auth = {.AUTH_WIFI = true};
         e12_auth_data_t auth = {0};
         auth.AUTH_WIFI = true;
-        strcpy(auth.wifi.ssid, "SSID");
-        strcpy(auth.wifi.pwd, "SSID_PASSWORD");
+        strcpy(auth.wifi.ssid, "SSID"); // change to your SSID
+        strcpy(auth.wifi.pwd, "SSID_PASSWORD"); // change to your WiFi password
         demo.set_node_auth_credentials(&auth);
       } break;
       default:
-
         break;
     }
   }
 
   if (e12_read_msg) {
     demo.on_receive(demo.read());
-#if 0
-    digitalWrite(ledPin, false);
+#if DEBUG
+    digitalWrite(debug_ledPin, false);
 #endif
     e12_read_msg = false;
     if (!published_info){
@@ -178,24 +149,8 @@ void loop() {
     } 
   }
 
-  if (event_flag) {
-    uint8_t current_events;
-
-    noInterrupts();
-    current_events = event_flag;
-    event_flag = 0;  // Clear all at once or handle bit by bit
-    interrupts();
-
-    if (current_events & 0x01) {
-      E12_PRINTLN("Executing: blink");
-      demo.blink();
-    }
-    if (current_events & 0x02) {
-      E12_PRINTLN("Executing: Read temperature");
-      demo.read_temp(&sensors);
-    }
-  }
+  demo.loop();
 
   // here ideally in a real device you will
-  // got to sleep waiting for events to happen
+  // got to sleep
 }

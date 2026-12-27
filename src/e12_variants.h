@@ -45,21 +45,26 @@
 #define NODE_DEBUG 1
 #endif
 
-
 #if NODE_DEBUG
 #define E12_PRINT(x) Serial.print(F(x))
 #define E12_PRINTLN(x) Serial.println(F(x))
 #define E12_PRINT_F(format, ...)                               \
-  {                                                            \
+  do {                                                         \
     char buf[64];                                              \
     snprintf_P(buf, sizeof(buf), PSTR(format), ##__VA_ARGS__); \
     Serial.println(buf);                                       \
-  }
+  } while (0)
+#define E12_PRINT_FLOAT(label, val, decimals) \
+  do {                                        \
+    Serial.print(F(label));                   \
+    Serial.println((val), (decimals));        \
+  } while (0)
 #else
 // On Uno, these consume ZERO RAM and ZERO Flash
 #define E12_PRINT(x)
 #define E12_PRINTLN(x)
 #define E12_PRINT_F(format, ...)
+#define E12_PRINT_FLOAT(label, val, decimals)
 #endif
 
 #endif

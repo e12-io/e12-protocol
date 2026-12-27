@@ -26,6 +26,7 @@
 #include "e12_demo.h"
 #include "e12_variants.h"
 
+
 static long json_get_val(const char* s, const char* key) {
   const char* ptr = strstr(s, key);
   if (!ptr) return 0;
@@ -37,15 +38,36 @@ static long json_get_val(const char* s, const char* key) {
   return atol(ptr);
 }
 
-e12_demo::e12_demo(uint32_t vid, uint32_t pid) : e12_client(vid, pid) {
-  _on = false;
-  _pin = LED_BUILTIN;
-  _on_delay = 5000;
-  _off_delay = 60000;
+volatile uint8_t e12_demo::_event_flag = 0;
+e12_demo::e12_demo(uint32_t vid, uint32_t pid)
+    : e12_client(vid, pid), 
+    _oneWire(ONE_WIRE_BUS),
+    _sensors(&_oneWire) {
+  _on = true; // samd21 boards, low/false is ON, high/true is OFF
+  _pin = LED_BUILTIN; // default. This can be changed from configuration
+  _on_delay_ms = 1000;
+  _off_delay_ms = 5000;
   _count = 0;
   _temp = 0.0f;
+  _event_flag = 0;
 
   pinMode(LED_BUILTIN, OUTPUT);
+
+  // initialize the DallasTemperature library
+  _sensors.begin();
+  _sensors.setWaitForConversion(false);  // Non-blocking mode for temperature conversion
+
+  // Initialize the RTC
+  _rtc.begin();
+  _rtc.setTime(0, 0, 0);
+  // Set your desired date here (day, month, year)
+  // e12 node has a rtc, we can get time from e12 node later
+  // e12 node sync time over wifi/ntp servers
+  _rtc.setDate(26, 12, 26);
+  _rtc.attachInterrupt(rtc_alarm_isr);
+
+  _epoc_sec = _rtc.getEpoch();
+  set_alarm_in_seconds(_off_delay_ms/1000);
 }
 
 uint32_t e12_demo::blink() {
@@ -53,15 +75,19 @@ uint32_t e12_demo::blink() {
   _on = !_on;
   pinMode(_pin, OUTPUT);
   digitalWrite(_pin, _on);
+  uint32_t delay_ms = (_on) ? _off_delay_ms : _on_delay_ms;
+  E12_PRINT_F("Blink %s: %dms", (_on) ? "OFF" : "ON",
+              (_on) ? _off_delay_ms : _on_delay_ms);
+  set_alarm_in_seconds(delay_ms / 1000);  // Set the alarm for the next toggle
   log((uint8_t)EVT_BLINK, (uint8_t)e12_evt_status_t::STATUS_DONE, get_time_ms(),
       (void*)&_on);
-  return (_on) ? _on_delay : _off_delay;
+  return delay_ms;
 }
 
 uint32_t e12_demo::read_temp(DallasTemperature* sensors) {
   sensors->requestTemperatures();
   float tempC = sensors->getTempCByIndex(0);
-  E12_PRINT_F("Temp Sensor (%d) : %dC", 0, (int)tempC);
+  E12_PRINT_FLOAT("Temp Sensor: ", tempC, 2);
   log((uint8_t)EVT_TEMP, (uint8_t)e12_evt_status_t::STATUS_DONE, get_time_ms(),
       (void*)&tempC);
   return 0;
@@ -92,8 +118,8 @@ int e12_demo::on_config(const char* s, int len) {
   E12_PRINTLN("**********ARDUINO GOT JSON CONFIG ***********");
   E12_PRINTLN(s);
 
-  _on_delay = json_get_val(s, "\"on_ms\"");
-  _off_delay = (uint8_t)json_get_val(s, "\"off_ms\"");
+  _on_delay_ms = (uint32_t)json_get_val(s, "\"on_ms\"");
+  _off_delay_ms = (uint32_t)json_get_val(s, "\"off_ms\"");
 
   return true;
 }
@@ -140,13 +166,11 @@ int e12_demo::log(uint8_t type, uint8_t status, uint32_t ts, void* data) {
       evt->f_data = *((float*)data);
       evt->f = true;
     } break;
-    // TODO: refactor log stuff. This does not
-    // belong here
     case (uint8_t)e12_cmd_t::CMD_PIN_CTL: {
       ctl_log_t* ctl_log = (ctl_log_t*)data;
       evt->src = ctl_log->pin;
       evt->i_data = ctl_log->value;
-    }
+    } break;
   }
   send(get_request(e12_cmd_t::CMD_LOG, true, evt), true);
   evt->in_use = false;
@@ -250,4 +274,37 @@ uint32_t e12_demo::demo() {
     }
   }
   return 0;
+}
+
+void e12_demo::rtc_alarm_isr() {
+  // Set the event flag for both blink and temperature reading
+  _event_flag = (EVT_BLINK | EVT_TEMP); 
+}
+
+
+void e12_demo::set_alarm_in_seconds(uint8_t delta_sec) {
+  if (delta_sec == 0) {
+    delta_sec = 1;
+  }
+  _epoc_sec += delta_sec;
+  _rtc.setAlarmEpoch(_epoc_sec);
+  _rtc.enableAlarm(_rtc.MATCH_HHMMSS);
+}
+
+void e12_demo::loop() {
+  if (_event_flag) {
+    uint8_t current_events;
+
+    noInterrupts();
+    current_events = _event_flag;
+    _event_flag = 0;  // Clear the event flag after reading it
+    interrupts();
+
+    if (current_events & 0x01) {
+      blink();
+    }
+    if (current_events & 0x02) {
+      read_temp(&_sensors);
+    }
+  }
 }
