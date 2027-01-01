@@ -121,6 +121,14 @@ class e12_arduino : public e12 {
    * @return int Status of the operation
    */
   virtual int sleep(uint32_t ms, void* data);
+
+  /**
+   * @brief Print the contents of the buffer.
+   * 
+   * @param buf 
+   * @return int 
+   */
+  virtual int print_buffer(e12_onwire_t* buf);
 };
 
 #endif

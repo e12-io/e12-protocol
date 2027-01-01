@@ -88,14 +88,7 @@ int e12_arduino::send(e12_packet_t* buf, bool retry) {
 
   _bus->beginTransmission(_e12_addr);
 
-#if 0
-  E12_PRINT_F("Sending Request cmd: %d", (int)buf->msg.head.cmd);
-  for (int i = 0; i < req->head.len; i++) {
-    uint8_t c = req->buf[i];
-    Serial.print((byte)c);
-  }
-#endif
-
+  print_buffer(req);
   E12_PRINT_F("Sending Request cmd/len: %d:%d", (int)(req->data.msg.head.cmd),
               req->head.len);
   _bus->write(req->buf, req->head.len);
@@ -122,6 +115,7 @@ e12_packet_t* e12_arduino::read() {
 #endif
     if ((p = decode(f, c))) {
       //while (_bus->available()) _bus->read();
+      print_buffer(f);
       return p;
     }
   }
@@ -144,4 +138,21 @@ e12_log_evt_t* e12_arduino::get_log_evt() {
     }
   }
   return NULL;
+}
+
+int e12_arduino::print_buffer(e12_onwire_t* buf) {
+  if (!buf) {
+    return -1;
+  }
+  E12_PRINT('E12_ONWIRE:');
+  for (int i = 0; i < buf->head.len; i++) {
+    uint8_t c = buf->buf[i];
+    if (c < 0x10) {
+      Serial.print('0');
+    }
+    Serial.print(c, HEX);
+    Serial.print(' ');
+  }
+  Serial.println();
+  return 0;
 }

@@ -299,7 +299,7 @@ void e12::flush_buffer(e12_onwire_t* buf) {
   if (buf) {
     memset(buf, 0, sizeof(e12_onwire_t));
 #if ESP32_E12_SPEC
-    ESP_LOGI(TAG, "Buffer flushed");
+    ESP_LOGV(TAG, "Buffer flushed");
 #endif
   }
 }

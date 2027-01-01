@@ -47,7 +47,7 @@ e12_esp32_node::~e12_esp32_node() {}
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::begin(void* bus, uint8_t e12_addr) {
-  ESP_LOGI(TAG, "begin(%x)", bus);
+  ESP_LOGV(TAG, "begin(%x)", bus);
   _bus = (TwoWire*)bus;
   return 0;
 }
@@ -81,7 +81,7 @@ int e12_esp32_node::send(e12_packet_t* buf, bool retry) {
   }
 
   if (p) {
-    ESP_LOGI(TAG, "E12_OPCODE_WRITE_E12_FRAME (%d: %d: %d: %d)\n",
+    ESP_LOGV(TAG, "E12_OPCODE_WRITE_E12_FRAME (%d: %d: %d: %d)\n",
              p->data.msg.head.seq, p->data.msg.head.cmd, p->head.len, p->head.checksum);
     // for (int i = 0; i < p->head.len; i++) {
     //   ESP_LOGI(TAG, "write (%d:%d:%c)\n", i, p->buf[i], (char)p->buf[i]);
@@ -108,7 +108,7 @@ e12_log_evt_t* e12_esp32_node::get_log_evt() { return NULL; }
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::on_get_state(char* s, int len, void* ctx) {
-  ESP_LOGI(TAG, "e12_esp32_node::on_get_state()");
+  ESP_LOGV(TAG, "e12_esp32_node::on_get_state()");
   return 0;
 }
 
@@ -120,7 +120,7 @@ int e12_esp32_node::on_get_state(char* s, int len, void* ctx) {
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::on_restore_state(const char* s, int len) {
-  ESP_LOGI(TAG, "e12_esp32_node::on_restore_state()");
+  ESP_LOGV(TAG, "e12_esp32_node::on_restore_state()");
   return 0;
 }
 
@@ -130,7 +130,7 @@ int e12_esp32_node::on_restore_state(const char* s, int len) {
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::on_wakeup() {
-  ESP_LOGI(TAG, "e12_esp32_node::on_wakeup()");
+  ESP_LOGV(TAG, "e12_esp32_node::on_wakeup()");
   return 0;
 }
 
@@ -141,7 +141,7 @@ int e12_esp32_node::on_wakeup() {
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::set_node_auth_credentials(e12_auth_data_t* auth) {
-  ESP_LOGI(TAG, "e12_esp32_node::set_node_auth_credentials()");
+  ESP_LOGV(TAG, "e12_esp32_node::set_node_auth_credentials()");
   return 0;
 }
 
@@ -153,7 +153,7 @@ int e12_esp32_node::set_node_auth_credentials(e12_auth_data_t* auth) {
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::sleep(uint32_t ms, void* data) {
-  ESP_LOGI(TAG, "e12_esp32_node::sleep()");
+  ESP_LOGV(TAG, "e12_esp32_node::sleep()");
   return 0;
 }
 
@@ -167,7 +167,7 @@ int e12_esp32_node::sleep(uint32_t ms, void* data) {
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::log(uint8_t type, uint8_t status, uint32_t ts, void* data) {
-  ESP_LOGI(TAG, "e12_esp32_node::log()");
+  ESP_LOGV(TAG, "e12_esp32_node::log()");
   return 0;
 }
 
@@ -179,7 +179,7 @@ int e12_esp32_node::log(uint8_t type, uint8_t status, uint32_t ts, void* data) {
  * @return int 0 on success, non-zero on failure.
  */
 int e12_esp32_node::on_config(const char* s, int len) {
-  ESP_LOGI(TAG, "e12_esp32_node::on_config()");
+  ESP_LOGV(TAG, "e12_esp32_node::on_config()");
   set_configured(true);
   return 0;
 }
@@ -195,8 +195,28 @@ int e12_esp32_node::print_buffer(e12_onwire_t* buf) {
     ESP_LOGE(TAG, "Buffer is NULL");
     return -1;
   }
-  ESP_LOGI(TAG, "e12_esp32_node::print()");
-  // Add code to print buffer content if needed
+
+  // Clamp length to the wire buffer so a corrupted header cannot over-read.
+  size_t len = buf->head.len;
+  if (len == 0) {
+    len = buf->recv_len;
+  }
+  if (len > sizeof(buf->buf)) {
+    ESP_LOGW(TAG, "Clamping buffer len %u -> %u", static_cast<unsigned>(len),
+             static_cast<unsigned>(sizeof(buf->buf)));
+    len = sizeof(buf->buf);
+  }
+
+  ESP_LOGI(
+      TAG,
+      "e12_onwire magic=%02X.%02X head_len=%u csum=%02X recv_len=%u cmd=%u",
+      buf->head.magic[0], buf->head.magic[1],
+      static_cast<unsigned>(buf->head.len),
+      static_cast<unsigned>(buf->head.checksum),
+      static_cast<unsigned>(buf->recv_len),
+      static_cast<unsigned>(buf->data.msg.head.cmd));
+
+  ESP_LOG_BUFFER_HEXDUMP(TAG, buf->buf, len, ESP_LOG_INFO);
   return 0;
 }
 
@@ -214,11 +234,9 @@ e12_packet_t* e12_esp32_node::read() {
     uint8_t c = _bus->read();
     e12_packet_t* p = NULL;
     if ((p = decode(f, (uint8_t)c))) {
-      ESP_LOGI(TAG, "**** Received full e12 FRAME (%d:%d:%d) ****\n",
-               p->msg.head.seq, p->msg.head.cmd, p->msg.head.len);
-      // for (int i = 0; i < p->msg.head.len; i++) {
-      //   ESP_LOGI(TAG, "Write %d:%d:%c\n", i, p->buf[i], (char)p->buf[i]);
-      // }
+#if LOCAL_DEBUG
+      print_buffer(f);
+#endif
       return p;
     }
   }

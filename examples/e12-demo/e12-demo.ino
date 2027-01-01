@@ -33,6 +33,10 @@ const byte ledPin = LED_BUILTIN;
 
 // Demo pin for relay control on the arduino shield
 const byte relayPin = 4;
+// Analog pins are numbered 16-31 in the e12 protocol.
+// Analog pin A0 is 16, A1 is 17, etc.
+const byte analogInPin = 16;
+const byte analogOutPin = 17;
 
 #ifdef DEBUG
 // Use the built-in LED for debugging purposes
@@ -78,12 +82,12 @@ void setup() {
   Serial.begin(115200);
   Serial.println(F("e12 Demo (version): 1.0.4"));
 
-  // Initialize the e12 demo
-  demo.begin(&Wire, E12_BUS_ADDRESS);
-
   // Enable interrupt handling from e12 node
   // once triggered,  read e12 message
   e12_intr();
+
+  // Initialize the e12 demo
+  demo.begin(&Wire, E12_BUS_ADDRESS);
 
   // the e12 node might be asleep, let trigger a
   // wakeup to make sure
@@ -94,6 +98,8 @@ void setup() {
   // for control. Pin is a virtual concept
   demo.set_pin_out(ledPin);
   demo.set_pin_out(relayPin);
+  demo.set_pin_in(analogInPin);
+  demo.set_pin_out(analogOutPin);
 
   // enable MCU flashing by e12-node
   // you can do other fancy things like need for physically pressing
