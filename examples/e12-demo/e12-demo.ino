@@ -82,12 +82,13 @@ void setup() {
   Serial.begin(115200);
   Serial.println(F("e12 Demo (version): 1.0.4"));
 
-  // Enable interrupt handling from e12 node
-  // once triggered,  read e12 message
-  e12_intr();
 
   // Initialize the e12 demo
   demo.begin(&Wire, E12_BUS_ADDRESS);
+
+  // Enable interrupt handling from e12 node
+  // once triggered,  read e12 message
+  e12_intr();
 
   // the e12 node might be asleep, let trigger a
   // wakeup to make sure

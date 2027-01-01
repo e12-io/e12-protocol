@@ -144,7 +144,7 @@ int e12_arduino::print_buffer(e12_onwire_t* buf) {
   if (!buf) {
     return -1;
   }
-  E12_PRINT('E12_ONWIRE:');
+  E12_PRINT("E12_ONWIRE:");
   for (int i = 0; i < buf->head.len; i++) {
     uint8_t c = buf->buf[i];
     if (c < 0x10) {

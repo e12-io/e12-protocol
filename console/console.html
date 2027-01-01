@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 SPP Log Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0f17;
+      color: #e2e8f0;
+    }
+    .font-mono-term {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-ligatures: none;
+    }
+    .term-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+    .term-scroll::-webkit-scrollbar-track { background: #0d1117; }
+    .term-scroll::-webkit-scrollbar-thumb {
+      background: #30363d;
+      border-radius: 5px;
+      border: 2px solid #0d1117;
+    }
+    .term-scroll::-webkit-scrollbar-thumb:hover { background: #484f58; }
+    .log-line:hover { background-color: rgba(255, 255, 255, 0.04); }
+
+    .ansi-bold { font-weight: 700; }
+    .ansi-dim { opacity: 0.65; }
+    .ansi-italic { font-style: italic; }
+    .ansi-underline { text-decoration: underline; }
+    .ansi-fg-black { color: #6e7681; }
+    .ansi-fg-red { color: #f87171; }
+    .ansi-fg-green { color: #4ade80; }
+    .ansi-fg-yellow { color: #facc15; }
+    .ansi-fg-blue { color: #60a5fa; }
+    .ansi-fg-magenta { color: #c084fc; }
+    .ansi-fg-cyan { color: #22d3ee; }
+    .ansi-fg-white { color: #e2e8f0; }
+    .ansi-fg-bright-black { color: #8b949e; }
+    .ansi-fg-bright-red { color: #fca5a5; }
+    .ansi-fg-bright-green { color: #86efac; }
+    .ansi-fg-bright-yellow { color: #fde047; }
+    .ansi-fg-bright-blue { color: #93c5fd; }
+    .ansi-fg-bright-magenta { color: #d8b4fe; }
+    .ansi-fg-bright-cyan { color: #67e8f9; }
+    .ansi-fg-bright-white { color: #f8fafc; }
+
+    .lvl-E { color: #f87171; }
+    .lvl-W { color: #facc15; }
+    .lvl-I { color: #4ade80; }
+    .lvl-D { color: #38bdf8; }
+    .lvl-V { color: #94a3b8; }
+
+    @keyframes statusPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .pulse-dot { animation: statusPulse 1.8s ease-in-out infinite; }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col bg-[#0b0f17] text-slate-200">
+
+  <header class="shrink-0 border-b border-slate-800 bg-[#111827]/95 backdrop-blur-sm px-3 py-2.5 sm:px-4 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2">
+          <div class="h-8 w-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 17 10 11 4 5"></polyline>
+              <line x1="12" y1="19" x2="20" y2="19"></line>
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100 leading-tight">ESP32 SPP Log Viewer</h1>
+            <p class="text-[11px] text-slate-400 leading-tight hidden sm:block">Bluetooth Classic SPP via Web Serial + E12 Demo Commands</p>
+          </div>
+        </div>
+
+        <span id="statusPill" class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700 transition-colors">
+          <span id="statusDot" class="h-2 w-2 rounded-full bg-slate-500"></span>
+          <span id="statusText">Disconnected</span>
+        </span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <div class="flex items-center rounded-lg bg-slate-900 border border-slate-700 px-2 py-1" title="Serial baud rate (virtual Bluetooth SPP COM port usually ignores baud, default 115200)">
+          <label for="baudRate" class="text-[11px] text-slate-400 mr-1.5 select-none">Baud</label>
+          <select id="baudRate" class="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer">
+            <option value="9600" class="bg-slate-900">9600</option>
+            <option value="19200" class="bg-slate-900">19200</option>
+            <option value="38400" class="bg-slate-900">38400</option>
+            <option value="57600" class="bg-slate-900">57600</option>
+            <option value="115200" selected class="bg-slate-900">115200</option>
+            <option value="230400" class="bg-slate-900">230400</option>
+            <option value="460800" class="bg-slate-900">460800</option>
+            <option value="921600" class="bg-slate-900">921600</option>
+          </select>
+        </div>
+
+        <button id="connectBtn" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-medium px-3 py-1.5 shadow-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+          Connect SPP (Web Serial)
+        </button>
+
+        <button id="disconnectBtn" disabled class="inline-flex items-center gap-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+          Disconnect
+        </button>
+
+        <button id="toggleCmdDeckBtn" class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer" title="Show or hide E12 command buttons">
+          Commands
+        </button>
+
+        <button id="simulateBtn" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer" title="Stream realistic ESP32/Matter sample logs without hardware">
+          <span id="simulateDot" class="h-1.5 w-1.5 rounded-full bg-amber-400/70"></span>
+          Simulate Logs
+        </button>
+
+        <button id="clearBtn" class="inline-flex items-center gap-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer" title="Clear console buffer">
+          Clear
+        </button>
+
+        <button id="downloadBtn" class="inline-flex items-center gap-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer" title="Export captured logs as a timestamped .log file">
+          Download .log
+        </button>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+      <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+        <div class="relative flex-1 max-w-xs min-w-[160px]">
+          <input id="searchInput" type="text" placeholder="Filter logs (tag, text)..." class="w-full rounded-lg bg-slate-900 border border-slate-700 pl-3 pr-7 py-1 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500/70 focus:ring-1 focus:ring-sky-500/40" />
+          <button id="clearSearchBtn" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 text-xs cursor-pointer" title="Clear search">&times;</button>
+        </div>
+
+        <div class="inline-flex items-center rounded-lg bg-slate-900 border border-slate-700 p-0.5" role="group" aria-label="Log level filter">
+          <button data-level="ALL" class="level-btn px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-700 text-white transition-colors cursor-pointer">ALL</button>
+          <button data-level="E" class="level-btn px-2 py-0.5 text-[11px] font-semibold rounded-md text-red-400 hover:bg-slate-800 transition-colors cursor-pointer" title="Errors only">E</button>
+          <button data-level="W" class="level-btn px-2 py-0.5 text-[11px] font-semibold rounded-md text-amber-400 hover:bg-slate-800 transition-colors cursor-pointer" title="Warnings & Errors">W</button>
+          <button data-level="I" class="level-btn px-2 py-0.5 text-[11px] font-semibold rounded-md text-emerald-400 hover:bg-slate-800 transition-colors cursor-pointer" title="Info">I</button>
+          <button data-level="D" class="level-btn px-2 py-0.5 text-[11px] font-semibold rounded-md text-cyan-400 hover:bg-slate-800 transition-colors cursor-pointer" title="Debug">D</button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="autoScrollToggle" type="checkbox" checked class="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500/40 cursor-pointer" />
+          <span>Auto-scroll</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="timestampToggle" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500/40 cursor-pointer" />
+          <span>Local time</span>
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input id="wrapToggle" type="checkbox" checked class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500/40 cursor-pointer" />
+          <span>Wrap lines</span>
+        </label>
+        <span id="lineStats" class="font-mono-term text-[11px] text-slate-400 bg-slate-900 border border-slate-800 rounded-md px-2 py-0.5" title="Visible / Total lines (max 5000)">0 / 0</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Dedicated E12 Demo Command Buttons Deck -->
+  <section id="cmdDeck" class="shrink-0 border-b border-slate-800 bg-[#0f172a]/90 px-3 py-2 sm:px-4 space-y-2 max-h-48 overflow-y-auto term-scroll">
+    <div id="cmdGroups" class="grid grid-cols-1 lg:grid-cols-4 gap-2"></div>
+  </section>
+
+  <div id="unsupportedBanner" class="hidden shrink-0 bg-amber-950/60 border-b border-amber-700/60 px-4 py-2.5 text-xs text-amber-200">
+    <strong class="font-semibold text-amber-300">Web Serial API not supported in this browser.</strong>
+    <span class="ml-1">Open this page in desktop Chrome or Edge over HTTPS or localhost.</span>
+  </div>
+
+  <div id="toastBanner" class="hidden shrink-0 px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 border-b transition-all">
+    <span id="toastMessage"></span>
+    <button id="toastClose" class="text-current opacity-70 hover:opacity-100 cursor-pointer text-sm leading-none">&times;</button>
+  </div>
+
+  <main id="terminalContainer" class="flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-[#0d1117] term-scroll px-3 py-2.5 sm:px-4 font-mono-term text-[12.5px] leading-[1.55] select-text">
+    <div id="emptyState" class="h-full flex flex-col items-center justify-center text-center text-slate-500 px-4 select-none">
+      <p class="text-sm font-medium text-slate-300">Ready for ESP32 SPP Logs &amp; E12 Commands</p>
+      <p class="text-xs text-slate-500 mt-1 max-w-md">
+        Connect to your ESP32 SPP virtual COM port, then click any command button above (1–21 / help) or type in the bar below.
+      </p>
+    </div>
+    <div id="logOutput" class="w-full"></div>
+  </main>
+
+  <footer class="shrink-0 border-t border-slate-800 bg-[#111827] px-3 py-2.5 sm:px-4">
+    <form id="cmdForm" class="flex items-center gap-2">
+      <div class="relative flex-1 flex items-center">
+        <span class="absolute left-3 text-emerald-400 font-mono-term text-xs font-semibold select-none">&gt;</span>
+        <input
+          id="cmdInput"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Send command over SPP serial (e.g. 2, help, Up/Down for history)..."
+          class="w-full rounded-lg bg-[#0d1117] border border-slate-700 pl-7 pr-3 py-2 font-mono-term text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500/70 focus:ring-1 focus:ring-emerald-500/30"
+        />
+      </div>
+
+      <select id="lineEnding" class="rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-2 text-xs text-slate-200 font-mono-term focus:outline-none focus:border-sky-500/70 cursor-pointer" title="Line ending appended when sending">
+        <option value="\r\n" selected>\r\n (CRLF)</option>
+        <option value="\n">\n (LF)</option>
+        <option value="">None</option>
+      </select>
+
+      <button id="sendBtn" type="submit" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-medium px-4 py-2 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed">
+        Send
+      </button>
+    </form>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const MAX_LOG_LINES = 5000;
+
+      // E12 demo command catalog matching e12_cmds.h & e12_cmds.cpp
+      const E12_CMD_GROUPS = [
+        {
+          title: 'Core & Telemetry',
+          commands: [
+            { code: 'help', label: 'help', desc: 'Print help menu' },
+            { code: '1', label: '1 · HELP', desc: 'E12_DEMO_HELP' },
+            { code: '2', label: '2 · PING', desc: 'E12_SEND_PING' },
+            { code: '3', label: '3 · STATE', desc: 'E12_SEND_STATE' },
+            { code: '4', label: '4 · INFO', desc: 'E12_SEND_INFO (MCU info)' },
+            { code: '10', label: '10 · LOG', desc: 'E12_SEND_LOG' },
+            { code: '11', label: '11 · TIME', desc: 'E12_GET_TIME' },
+            { code: '20', label: '20 · PROFILE', desc: 'E12_SEND_PROFILE' },
+          ]
+        },
+        {
+          title: 'Config & Auth',
+          commands: [
+            { code: '5', label: '5 · FETCH CFG', desc: 'E12_FETCH_CONFIG' },
+            { code: '6', label: '6 · REFRESH CFG', desc: 'E12_REFRESH_CONFIG' },
+            { code: '7', label: '7 · AUTH', desc: 'E12_SEND_AUTH' },
+            { code: '8', label: '8 · WIFI AUTH', desc: 'E12_SEND_WIFI_AUTH' },
+            { code: '9', label: '9 · WAKE 10S', desc: 'E12_SCHEDULE_WAKEUP' },
+          ]
+        },
+        {
+          title: 'Node Control',
+          commands: [
+            { code: '12', label: '12 · AP ON', desc: 'E12_NODE_ACTIVATE_AP' },
+            { code: '13', label: '13 · STATUS', desc: 'E12_NODE_SEND_STATUS' },
+            { code: '14', label: '14 · TRANSMIT', desc: 'E12_NODE_TRANSMIT' },
+            { code: '15', label: '15 · WAKE NODE', desc: 'E12_NODE_WAKEUP' },
+            { code: '18', label: '18 · NO SLEEP', desc: 'E12_NODE_DISABLE_SLEEP' },
+            { code: '19', label: '19 · LOGMASK', desc: 'E12_NODE_LOGMASK' },
+            { code: '21', label: '21 · BLINK', desc: 'E12_NODE_BLINK' },
+          ]
+        },
+        {
+          title: 'OTA / Flashing',
+          commands: [
+            { code: '16', label: '16 · OTA', desc: 'E12_NODE_INITIATE_OTA', danger: true },
+            { code: '17', label: '17 · VMCU OTA', desc: 'E12_NODE_INITIATE_VMCU_OTA (disconnect Serial)', danger: true },
+          ]
+        }
+      ];
+
+      let serialPort = null;
+      let reader = null;
+      let readLoopPromise = null;
+      let keepReading = false;
+      let isSimulating = false;
+      let simTimer = null;
+
+      let logs = [];
+      let nextLogId = 1;
+      let activeLevelFilter = 'ALL';
+      let searchQuery = '';
+
+      const cmdHistory = [];
+      let historyIndex = -1;
+      let historyDraft = '';
+
+      const statusPill = document.getElementById('statusPill');
+      const statusDot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      const baudRateEl = document.getElementById('baudRate');
+      const connectBtn = document.getElementById('connectBtn');
+      const disconnectBtn = document.getElementById('disconnectBtn');
+      const toggleCmdDeckBtn = document.getElementById('toggleCmdDeckBtn');
+      const cmdDeck = document.getElementById('cmdDeck');
+      const cmdGroupsEl = document.getElementById('cmdGroups');
+      const simulateBtn = document.getElementById('simulateBtn');
+      const simulateDot = document.getElementById('simulateDot');
+      const clearBtn = document.getElementById('clearBtn');
+      const downloadBtn = document.getElementById('downloadBtn');
+      const searchInput = document.getElementById('searchInput');
+      const clearSearchBtn = document.getElementById('clearSearchBtn');
+      const levelBtns = document.querySelectorAll('.level-btn');
+      const autoScrollToggle = document.getElementById('autoScrollToggle');
+      const timestampToggle = document.getElementById('timestampToggle');
+      const wrapToggle = document.getElementById('wrapToggle');
+      const lineStats = document.getElementById('lineStats');
+      const unsupportedBanner = document.getElementById('unsupportedBanner');
+      const toastBanner = document.getElementById('toastBanner');
+      const toastMessage = document.getElementById('toastMessage');
+      const toastClose = document.getElementById('toastClose');
+      const terminalContainer = document.getElementById('terminalContainer');
+      const emptyState = document.getElementById('emptyState');
+      const logOutput = document.getElementById('logOutput');
+      const cmdForm = document.getElementById('cmdForm');
+      const cmdInput = document.getElementById('cmdInput');
+      const lineEndingEl = document.getElementById('lineEnding');
+
+      const hasWebSerial = 'serial' in navigator;
+      if (!hasWebSerial) {
+        unsupportedBanner.classList.remove('hidden');
+        connectBtn.disabled = true;
+        connectBtn.title = 'Web Serial API is not supported in this browser';
+      }
+
+      let toastTimeout = null;
+      function showToast(msg, type = 'info') {
+        clearTimeout(toastTimeout);
+        toastMessage.textContent = msg;
+        toastBanner.className = 'shrink-0 px-4 py-2 text-xs font-medium flex items-center justify-between gap-2 border-b transition-all ';
+        if (type === 'error') toastBanner.className += 'bg-rose-950/80 border-rose-700/60 text-rose-200';
+        else if (type === 'success') toastBanner.className += 'bg-emerald-950/80 border-emerald-700/60 text-emerald-200';
+        else toastBanner.className += 'bg-sky-950/80 border-sky-700/60 text-sky-200';
+        toastBanner.classList.remove('hidden');
+        toastTimeout = setTimeout(() => toastBanner.classList.add('hidden'), 4500);
+      }
+      toastClose.addEventListener('click', () => toastBanner.classList.add('hidden'));
+
+      function setStatus(state) {
+        if (state === 'connected') {
+          statusPill.className = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 transition-colors';
+          statusDot.className = 'h-2 w-2 rounded-full bg-emerald-400 pulse-dot';
+          statusText.textContent = 'Connected';
+          connectBtn.disabled = true;
+          disconnectBtn.disabled = false;
+          baudRateEl.disabled = true;
+        } else if (state === 'simulated') {
+          statusPill.className = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/40 transition-colors';
+          statusDot.className = 'h-2 w-2 rounded-full bg-amber-400 pulse-dot';
+          statusText.textContent = 'Simulated';
+          connectBtn.disabled = !hasWebSerial;
+          disconnectBtn.disabled = true;
+          baudRateEl.disabled = false;
+        } else {
+          statusPill.className = 'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium bg-slate-800 text-slate-400 border border-slate-700 transition-colors';
+          statusDot.className = 'h-2 w-2 rounded-full bg-slate-500';
+          statusText.textContent = 'Disconnected';
+          connectBtn.disabled = !hasWebSerial;
+          disconnectBtn.disabled = true;
+          baudRateEl.disabled = false;
+        }
+      }
+
+      function escapeHtml(str) {
+        return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function stripAnsi(str) {
+        return str.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+      }
+
+      const ANSI_FG_MAP = {
+        30: 'ansi-fg-black', 31: 'ansi-fg-red', 32: 'ansi-fg-green', 33: 'ansi-fg-yellow',
+        34: 'ansi-fg-blue', 35: 'ansi-fg-magenta', 36: 'ansi-fg-cyan', 37: 'ansi-fg-white',
+        90: 'ansi-fg-bright-black', 91: 'ansi-fg-bright-red', 92: 'ansi-fg-bright-green',
+        93: 'ansi-fg-bright-yellow', 94: 'ansi-fg-bright-blue', 95: 'ansi-fg-bright-magenta',
+        96: 'ansi-fg-bright-cyan', 97: 'ansi-fg-bright-white'
+      };
+
+      function formatLogLineHtml(rawLine, detectedLevel) {
+        if (!/\x1b\[[0-9;]*m/.test(rawLine)) {
+          const escaped = escapeHtml(rawLine);
+          return detectedLevel ? `<span class="lvl-${detectedLevel}">${escaped}</span>` : escaped;
+        }
+
+        const regex = /\x1b\[([0-9;]*)m/g;
+        let lastIndex = 0, match, result = '', openSpan = false;
+        let activeFg = null, isBold = false, isDim = false, isItalic = false, isUnderline = false;
+
+        while ((match = regex.exec(rawLine)) !== null) {
+          if (match.index > lastIndex) result += escapeHtml(rawLine.slice(lastIndex, match.index));
+          if (openSpan) { result += '</span>'; openSpan = false; }
+
+          const codes = match[1] === '' ? [0] : match[1].split(';').map(n => parseInt(n, 10));
+          for (const c of codes) {
+            if (c === 0 || Number.isNaN(c)) { activeFg = null; isBold = false; isDim = false; isItalic = false; isUnderline = false; }
+            else if (c === 1) isBold = true;
+            else if (c === 2) isDim = true;
+            else if (c === 3) isItalic = true;
+            else if (c === 4) isUnderline = true;
+            else if (c === 22) { isBold = false; isDim = false; }
+            else if (c === 39) activeFg = null;
+            else if (ANSI_FG_MAP[c]) activeFg = ANSI_FG_MAP[c];
+          }
+
+          const classes = [activeFg, isBold && 'ansi-bold', isDim && 'ansi-dim', isItalic && 'ansi-italic', isUnderline && 'ansi-underline'].filter(Boolean);
+          if (classes.length) { result += `<span class="${classes.join(' ')}">`; openSpan = true; }
+          lastIndex = regex.lastIndex;
+        }
+
+        if (lastIndex < rawLine.length) result += escapeHtml(rawLine.slice(lastIndex));
+        if (openSpan) result += '</span>';
+        return result;
+      }
+
+      function detectLogLevel(plain) {
+        const m = plain.match(/^\s*([EWIDV])\s*\(\d+\)/) || plain.match(/^\s*\[([EWIDV])\]/);
+        return m ? m[1] : null;
+      }
+
+      function formatLocalTime(date) {
+        const pad = (n, w = 2) => String(n).padStart(w, '0');
+        return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+      }
+
+      function matchesFilters(entry) {
+        if (activeLevelFilter !== 'ALL' && entry.level !== activeLevelFilter) return false;
+        if (searchQuery && !entry.plain.toLowerCase().includes(searchQuery)) return false;
+        return true;
+      }
+
+      function createLineElement(entry) {
+        const div = document.createElement('div');
+        div.className = 'log-line px-1 -mx-1 rounded-sm ' + (wrapToggle.checked ? 'whitespace-pre-wrap break-all' : 'whitespace-pre');
+        const tsPrefix = timestampToggle.checked ? `<span class="text-slate-500 select-none mr-2">[${entry.ts}]</span>` : '';
+        div.innerHTML = tsPrefix + entry.html;
+        return div;
+      }
+
+      function updateStats() {
+        lineStats.textContent = `${logOutput.childElementCount} / ${logs.length}`;
+        emptyState.classList.toggle('hidden', logs.length > 0);
+      }
+
+      function scrollToBottomIfEnabled() {
+        if (autoScrollToggle.checked) terminalContainer.scrollTop = terminalContainer.scrollHeight;
+      }
+
+      function appendLog(rawLine) {
+        const cleanRaw = rawLine.replace(/\r$/, '');
+        if (cleanRaw.length === 0 && logs.length === 0) return;
+
+        const plain = stripAnsi(cleanRaw);
+        const level = detectLogLevel(plain);
+        const entry = {
+          id: nextLogId++,
+          raw: cleanRaw,
+          plain,
+          level,
+          ts: formatLocalTime(new Date()),
+          html: formatLogLineHtml(cleanRaw, level)
+        };
+
+        logs.push(entry);
+        let evictedFirst = false;
+        if (logs.length > MAX_LOG_LINES) { logs.shift(); evictedFirst = true; }
+        if (evictedFirst && logOutput.childElementCount >= MAX_LOG_LINES) {
+          logOutput.removeChild(logOutput.firstElementChild);
+        }
+        if (matchesFilters(entry)) logOutput.appendChild(createLineElement(entry));
+        updateStats();
+        scrollToBottomIfEnabled();
+      }
+
+      function reRenderAll() {
+        const frag = document.createDocumentFragment();
+        for (const entry of logs) {
+          if (matchesFilters(entry)) frag.appendChild(createLineElement(entry));
+        }
+        logOutput.innerHTML = '';
+        logOutput.appendChild(frag);
+        updateStats();
+        scrollToBottomIfEnabled();
+      }
+
+      async function connectSerial() {
+        if (!hasWebSerial) {
+          showToast('Web Serial API is not supported in this browser.', 'error');
+          return;
+        }
+        if (isSimulating) stopSimulation();
+
+        try {
+          serialPort = await navigator.serial.requestPort();
+          const baudRate = parseInt(baudRateEl.value, 10) || 115200;
+          await serialPort.open({ baudRate });
+
+          setStatus('connected');
+          showToast(`Connected via Web Serial at ${baudRate} baud.`, 'success');
+          appendLog(`\x1b[32mI (0) web_serial: Opened SPP virtual COM port @ ${baudRate} baud\x1b[0m`);
+
+          keepReading = true;
+          readLoopPromise = startReadLoop();
+        } catch (err) {
+          if (err && err.name === 'NotFoundError') return;
+          showToast(`Failed to open port: ${err.message || err}`, 'error');
+          serialPort = null;
+          setStatus('disconnected');
+        }
+      }
+
+      async function startReadLoop() {
+        const decoder = new TextDecoder();
+        let lineBuffer = '';
+
+        while (serialPort && serialPort.readable && keepReading) {
+          reader = serialPort.readable.getReader();
+          try {
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value) {
+                lineBuffer += decoder.decode(value, { stream: true });
+                const parts = lineBuffer.split(/\r?\n/);
+                lineBuffer = parts.pop();
+                for (const line of parts) appendLog(line);
+              }
+            }
+          } catch (err) {
+            if (keepReading) showToast(`Serial read error: ${err.message || err}`, 'error');
+          } finally {
+            reader.releaseLock();
+            reader = null;
+          }
+        }
+        if (lineBuffer.length > 0) appendLog(lineBuffer);
+      }
+
+      async function disconnectSerial() {
+        keepReading = false;
+        try {
+          if (reader) await reader.cancel();
+          if (readLoopPromise) await readLoopPromise;
+          if (serialPort) await serialPort.close();
+        } catch (err) {
+          console.error('Disconnect error:', err);
+        } finally {
+          serialPort = null;
+          reader = null;
+          readLoopPromise = null;
+          setStatus(isSimulating ? 'simulated' : 'disconnected');
+          appendLog('\x1b[33mW (0) web_serial: Port closed.\x1b[0m');
+          showToast('Disconnected from serial port.', 'info');
+        }
+      }
+
+      if (hasWebSerial) {
+        navigator.serial.addEventListener('disconnect', (event) => {
+          if (serialPort && event.target === serialPort) {
+            disconnectSerial();
+            showToast('Bluetooth SPP serial device was disconnected.', 'error');
+          }
+        });
+      }
+
+      async function sendCommand(text) {
+        const endingRaw = lineEndingEl.value;
+        const ending = endingRaw === '\\r\\n' ? '\r\n' : (endingRaw === '\\n' ? '\n' : '');
+        const payload = text + ending;
+
+        appendLog(`\x1b[36m>> ${text}\x1b[0m`);
+
+        if (serialPort && serialPort.writable) {
+          const encoder = new TextEncoder();
+          const writer = serialPort.writable.getWriter();
+          try {
+            await writer.write(encoder.encode(payload));
+          } catch (err) {
+            showToast(`Failed to send: ${err.message || err}`, 'error');
+          } finally {
+            writer.releaseLock();
+          }
+        } else if (isSimulating) {
+          setTimeout(() => {
+            appendLog(`\x1b[32mI (sim) e12_demo: Sent cmd "${text}"\x1b[0m`);
+          }, 150);
+        } else {
+          showToast('Not connected — command echoed locally only.', 'info');
+        }
+      }
+
+      // Render dedicated E12 command buttons
+      function renderCommandDeck() {
+        cmdGroupsEl.innerHTML = '';
+        for (const group of E12_CMD_GROUPS) {
+          const box = document.createElement('div');
+          box.className = 'rounded-lg bg-slate-900/80 border border-slate-800 p-2 space-y-1.5';
+
+          const title = document.createElement('div');
+          title.className = 'text-[10px] font-semibold uppercase tracking-wider text-slate-400';
+          title.textContent = group.title;
+          box.appendChild(title);
+
+          const wrap = document.createElement('div');
+          wrap.className = 'flex flex-wrap gap-1';
+
+          for (const cmd of group.commands) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.title = `${cmd.desc} (sends "${cmd.code}")`;
+            btn.textContent = cmd.label;
+            btn.className = cmd.danger
+              ? 'px-2 py-1 rounded text-[11px] font-mono-term font-medium bg-amber-950/70 hover:bg-amber-900/70 border border-amber-600/50 text-amber-200 transition-colors cursor-pointer'
+              : 'px-2 py-1 rounded text-[11px] font-mono-term font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors cursor-pointer';
+            btn.addEventListener('click', () => {
+              if (cmd.code === '17') {
+                showToast('17 · VMCU OTA: disconnect Serial after flashing starts.', 'info');
+              }
+              sendCommand(cmd.code);
+            });
+            wrap.appendChild(btn);
+          }
+
+          box.appendChild(wrap);
+          cmdGroupsEl.appendChild(box);
+        }
+      }
+
+      let simTickMs = 1000;
+      const SIM_SAMPLES = [
+        () => `\x1b[32mI (${simTickMs}) e12_demo: Blink ON: 1000ms\x1b[0m`,
+        () => `\x1b[36mD (${simTickMs}) e12_client: CMD_PING ack\x1b[0m`,
+        () => `\x1b[33mW (${simTickMs}) bt_spp: TX congestion high\x1b[0m`,
+        () => `\x1b[31mE (${simTickMs}) e12_client: OTA timeout\x1b[0m`,
+      ];
+
+      function startSimulation() {
+        if (isSimulating) return;
+        isSimulating = true;
+        simulateBtn.classList.remove('bg-amber-500/15', 'text-amber-300');
+        simulateBtn.classList.add('bg-amber-500/30', 'text-amber-100', 'border-amber-400');
+        simulateDot.classList.add('pulse-dot');
+        if (!serialPort) setStatus('simulated');
+        simTimer = setInterval(() => {
+          simTickMs += 500;
+          appendLog(SIM_SAMPLES[Math.floor(Math.random() * SIM_SAMPLES.length)]());
+        }, 900);
+      }
+
+      function stopSimulation() {
+        if (!isSimulating) return;
+        isSimulating = false;
+        clearInterval(simTimer);
+        simTimer = null;
+        simulateBtn.classList.add('bg-amber-500/15', 'text-amber-300');
+        simulateBtn.classList.remove('bg-amber-500/30', 'text-amber-100', 'border-amber-400');
+        simulateDot.classList.remove('pulse-dot');
+        if (!serialPort) setStatus('disconnected');
+      }
+
+      function downloadLogs() {
+        if (!logs.length) { showToast('No logs to download yet.', 'info'); return; }
+        const content = logs.map(e => (timestampToggle.checked ? `[${e.ts}] ${e.plain}` : e.plain)).join('\n');
+        const blob = new Blob([content + '\n'], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        const fname = `esp32-spp-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.log`;
+        const a = document.createElement('a');
+        a.href = url; a.download = fname;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast(`Exported ${logs.length} lines to ${fname}`, 'success');
+      }
+
+      connectBtn.addEventListener('click', connectSerial);
+      disconnectBtn.addEventListener('click', disconnectSerial);
+      toggleCmdDeckBtn.addEventListener('click', () => cmdDeck.classList.toggle('hidden'));
+
+      simulateBtn.addEventListener('click', () => {
+        if (isSimulating) { stopSimulation(); showToast('Log simulation stopped.', 'info'); }
+        else { startSimulation(); showToast('Streaming simulated E12 logs.', 'info'); }
+      });
+
+      clearBtn.addEventListener('click', () => { logs = []; logOutput.innerHTML = ''; updateStats(); });
+      downloadBtn.addEventListener('click', downloadLogs);
+
+      searchInput.addEventListener('input', () => {
+        searchQuery = searchInput.value.trim().toLowerCase();
+        clearSearchBtn.classList.toggle('hidden', searchQuery.length === 0);
+        reRenderAll();
+      });
+
+      clearSearchBtn.addEventListener('click', () => {
+        searchInput.value = ''; searchQuery = '';
+        clearSearchBtn.classList.add('hidden');
+        reRenderAll(); searchInput.focus();
+      });
+
+      levelBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          activeLevelFilter = btn.dataset.level;
+          levelBtns.forEach((b) => b.classList.toggle('bg-slate-700', b === btn));
+          reRenderAll();
+        });
+      });
+
+      timestampToggle.addEventListener('change', reRenderAll);
+      wrapToggle.addEventListener('change', reRenderAll);
+
+      cmdForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = cmdInput.value;
+        if (!text.length) return;
+        if (cmdHistory[cmdHistory.length - 1] !== text) {
+          cmdHistory.push(text);
+          if (cmdHistory.length > 50) cmdHistory.shift();
+        }
+        historyIndex = -1; historyDraft = '';
+        sendCommand(text);
+        cmdInput.value = '';
+      });
+
+      cmdInput.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowUp' && cmdHistory.length) {
+          e.preventDefault();
+          if (historyIndex === -1) { historyDraft = cmdInput.value; historyIndex = cmdHistory.length - 1; }
+          else if (historyIndex > 0) historyIndex--;
+          cmdInput.value = cmdHistory[historyIndex];
+        } else if (e.key === 'ArrowDown' && historyIndex !== -1) {
+          e.preventDefault();
+          if (historyIndex < cmdHistory.length - 1) { historyIndex++; cmdInput.value = cmdHistory[historyIndex]; }
+          else { historyIndex = -1; cmdInput.value = historyDraft; }
+        }
+      });
+
+      renderCommandDeck();
+      updateStats();
+    })();
+  </script>
+</body>
+</html>
