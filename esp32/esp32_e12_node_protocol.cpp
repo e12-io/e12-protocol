@@ -190,7 +190,7 @@ int e12_esp32_node::on_config(const char* s, int len) {
  * @param buf Pointer to the buffer.
  * @return int 0 on success, non-zero on failure.
  */
-int e12_esp32_node::print_buffer(e12_onwire_t* buf) {
+int e12_esp32_node::print_buffer(e12_onwire_t* buf, bool flag) {
   if (!buf) {
     ESP_LOGE(TAG, "Buffer is NULL");
     return -1;
@@ -235,7 +235,7 @@ e12_packet_t* e12_esp32_node::read() {
     e12_packet_t* p = NULL;
     if ((p = decode(f, (uint8_t)c))) {
 #if LOCAL_DEBUG
-      print_buffer(f);
+      print_buffer(f, true);
 #endif
       return p;
     }

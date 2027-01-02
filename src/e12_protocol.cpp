@@ -429,7 +429,7 @@ bool e12::on_ctl(ctl_op_t op, uint8_t pin, uint32_t val) {
   }
 
   // get response packet we send as a read
-  e12_packet_t* p = get_request(e12_cmd_t::CMD_PIN_CTL, true, (void*)NULL);
+  e12_packet_t* p = get_request(e12_cmd_t::CMD_PIN_CTL, false, (void*)NULL);
   p->msg_ctl.op = (uint8_t) 0; // read
   p->msg_ctl.response = true;
   p->msg_ctl.pin = pin;

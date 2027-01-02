@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ESP32 SPP Log Viewer</title>
+  <title>E12 Serial Console</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root { color-scheme: dark; }
     body {
@@ -28,6 +28,9 @@
     }
     .term-scroll::-webkit-scrollbar-thumb:hover { background: #484f58; }
     .log-line:hover { background-color: rgba(255, 255, 255, 0.04); }
+    .log-line.packet-line { cursor: pointer; border-left: 2px solid rgba(56, 189, 248, 0.5); }
+    .log-line.packet-line:hover { background-color: rgba(56, 189, 248, 0.09); }
+    .log-line.packet-selected { background-color: rgba(56, 189, 248, 0.18); border-left-color: #38bdf8; }
 
     .ansi-bold { font-weight: 700; }
     .ansi-dim { opacity: 0.65; }
@@ -76,8 +79,8 @@
             </svg>
           </div>
           <div>
-            <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100 leading-tight">ESP32 SPP Log Viewer</h1>
-            <p class="text-[11px] text-slate-400 leading-tight hidden sm:block">Bluetooth Classic SPP via Web Serial + E12 Demo Commands</p>
+            <h1 class="text-sm sm:text-base font-semibold tracking-tight text-slate-100 leading-tight">e12 Serial Console</h1>
+            <p class="text-[11px] text-slate-400 leading-tight hidden sm:block">Web Serial + E12 Demo Commands &amp; Analyzer</p>
           </div>
         </div>
 
@@ -114,7 +117,11 @@
           Commands
         </button>
 
-        <button id="simulateBtn" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer" title="Stream realistic ESP32/Matter sample logs without hardware">
+        <button id="toggleInspectorBtn" class="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer" title="Show or hide E12_ONWIRE packet analyzer panel">
+          Inspector
+        </button>
+
+        <button id="simulateBtn" class="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium px-2.5 py-1.5 transition-colors cursor-pointer" title="Stream realistic e12 logs without hardware">
           <span id="simulateDot" class="h-1.5 w-1.5 rounded-full bg-amber-400/70"></span>
           Simulate Logs
         </button>
@@ -132,7 +139,7 @@
     <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
       <div class="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
         <div class="relative flex-1 max-w-xs min-w-[160px]">
-          <input id="searchInput" type="text" placeholder="Filter logs (tag, text)..." class="w-full rounded-lg bg-slate-900 border border-slate-700 pl-3 pr-7 py-1 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500/70 focus:ring-1 focus:ring-sky-500/40" />
+          <input id="searchInput" type="text" placeholder="Filter logs (tag, text, E12_ONWIRE)..." class="w-full rounded-lg bg-slate-900 border border-slate-700 pl-3 pr-7 py-1 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500/70 focus:ring-1 focus:ring-sky-500/40" />
           <button id="clearSearchBtn" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 text-xs cursor-pointer" title="Clear search">&times;</button>
         </div>
 
@@ -143,6 +150,11 @@
           <button data-level="I" class="level-btn px-2 py-0.5 text-[11px] font-semibold rounded-md text-emerald-400 hover:bg-slate-800 transition-colors cursor-pointer" title="Info">I</button>
           <button data-level="D" class="level-btn px-2 py-0.5 text-[11px] font-semibold rounded-md text-cyan-400 hover:bg-slate-800 transition-colors cursor-pointer" title="Debug">D</button>
         </div>
+
+        <label class="inline-flex items-center gap-1.5 text-xs text-sky-300 cursor-pointer select-none" title="Show only E12_ONWIRE packet lines">
+          <input id="packetsOnlyToggle" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-sky-500/40 cursor-pointer" />
+          <span>ONWIRE</span>
+        </label>
       </div>
 
       <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
@@ -178,15 +190,44 @@
     <button id="toastClose" class="text-current opacity-70 hover:opacity-100 cursor-pointer text-sm leading-none">&times;</button>
   </div>
 
-  <main id="terminalContainer" class="flex-1 min-h-0 overflow-y-auto overflow-x-auto bg-[#0d1117] term-scroll px-3 py-2.5 sm:px-4 font-mono-term text-[12.5px] leading-[1.55] select-text">
-    <div id="emptyState" class="h-full flex flex-col items-center justify-center text-center text-slate-500 px-4 select-none">
-      <p class="text-sm font-medium text-slate-300">Ready for ESP32 SPP Logs &amp; E12 Commands</p>
-      <p class="text-xs text-slate-500 mt-1 max-w-md">
-        Connect to your ESP32 SPP virtual COM port, then click any command button above (1–21 / help) or type in the bar below.
-      </p>
-    </div>
-    <div id="logOutput" class="w-full"></div>
-  </main>
+  <!-- Split Workspace: Terminal Left + Packet Analyzer Right -->
+  <div class="flex-1 min-h-0 flex overflow-hidden">
+    <main id="terminalContainer" class="flex-1 min-w-0 overflow-y-auto overflow-x-auto bg-[#0d1117] term-scroll px-3 py-2.5 sm:px-4 font-mono-term text-[12.5px] leading-[1.55] select-text">
+      <div id="emptyState" class="h-full flex flex-col items-center justify-center text-center text-slate-500 px-4 select-none">
+        <p class="text-sm font-medium text-slate-300">Ready for e12 Logs &amp; e12 Commands</p>
+        <p class="text-xs text-slate-500 mt-1 max-w-md">
+          Connect to your e12 virtual COM port, then click any command button above (1–21 / help) or type in the bar below. Click any <span class="text-sky-300">E12_ONWIRE</span> line to inspect its decoded packet.
+        </p>
+      </div>
+      <div id="logOutput" class="w-full"></div>
+    </main>
+
+    <aside id="inspectorPanel" class="w-[380px] xl:w-[460px] shrink-0 border-l border-slate-800 bg-[#111827] flex flex-col min-h-0">
+      <div class="shrink-0 px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-sky-300">e12 Packet Analyzer</h2>
+          <p id="inspectorSubtitle" class="text-[11px] text-slate-400">Click an E12_ONWIRE line to decipher</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="copyAsciiBtn" disabled class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1 text-[11px] text-emerald-300 cursor-pointer disabled:opacity-40">
+            Copy ASCII
+          </button>
+          <button id="copyDecodedBtn" disabled class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1 text-[11px] text-slate-200 cursor-pointer disabled:opacity-40">
+            Copy JSON
+          </button>
+          <button id="closeInspectorBtn" title="Hide inspector" class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-1 text-[11px] text-slate-300 cursor-pointer">
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <div id="inspectorBody" class="flex-1 overflow-y-auto term-scroll p-3.5 space-y-3 text-xs">
+        <div class="rounded-lg border border-dashed border-slate-700/80 bg-slate-900/40 p-4 text-slate-400 text-center">
+          No packet selected. Lines starting with <code class="text-sky-300">E12_ONWIRE:</code> are highlighted with a blue left bar.
+        </div>
+      </div>
+    </aside>
+  </div>
 
   <footer class="shrink-0 border-t border-slate-800 bg-[#111827] px-3 py-2.5 sm:px-4">
     <form id="cmdForm" class="flex items-center gap-2">
@@ -266,6 +307,17 @@
         }
       ];
 
+      // Protocol maps matching e12_protocol.h
+      const E12_CMD_NAMES = {
+        0: 'NONE', 1: 'CMD_PING', 2: 'CMD_AUTH', 3: 'CMD_INFO', 4: 'CMD_PROFILE',
+        5: 'CMD_PIN_CTL', 6: 'CMD_CONFIG', 7: 'CMD_STATE', 8: 'CMD_STATUS',
+        9: 'CMD_LOG', 10: 'CMD_TIME', 11: 'CMD_SCHEDULE_WAKEUP', 12: 'CMD_NODE_SLEEP',
+        13: 'CMD_NODE_AWAKE', 14: 'CMD_OTA', 15: 'CMD_VMCU_OTA',
+        16: 'CMD_SET_NODE_PROPERTIES', 17: 'CMD_DEBUG_BLINK',
+      };
+      const EVT_NAMES = { 1: 'EVT_BLINK', 2: 'EVT_TEMP', 4: 'EVT_DEMO' };
+      const EVT_STATUS_NAMES = { 0: 'STATUS_DONE', 1: 'STATUS_NEW', 2: 'STATUS_IN_PROCESSING', 3: 'STATUS_IN_WAITING' };
+
       let serialPort = null;
       let reader = null;
       let readLoopPromise = null;
@@ -276,7 +328,12 @@
       let logs = [];
       let nextLogId = 1;
       let activeLevelFilter = 'ALL';
+      let packetsOnly = false;
       let searchQuery = '';
+      let selectedLogId = null;
+      let lastDecodedJson = null;
+      let lastAsciiDump = null;
+      let payloadViewMode = 'json'; // 'json' | 'ascii' | 'both'
 
       const cmdHistory = [];
       let historyIndex = -1;
@@ -289,6 +346,13 @@
       const connectBtn = document.getElementById('connectBtn');
       const disconnectBtn = document.getElementById('disconnectBtn');
       const toggleCmdDeckBtn = document.getElementById('toggleCmdDeckBtn');
+      const toggleInspectorBtn = document.getElementById('toggleInspectorBtn');
+      const closeInspectorBtn = document.getElementById('closeInspectorBtn');
+      const inspectorPanel = document.getElementById('inspectorPanel');
+      const inspectorSubtitle = document.getElementById('inspectorSubtitle');
+      const inspectorBody = document.getElementById('inspectorBody');
+      const copyAsciiBtn = document.getElementById('copyAsciiBtn');
+      const copyDecodedBtn = document.getElementById('copyDecodedBtn');
       const cmdDeck = document.getElementById('cmdDeck');
       const cmdGroupsEl = document.getElementById('cmdGroups');
       const simulateBtn = document.getElementById('simulateBtn');
@@ -298,6 +362,7 @@
       const searchInput = document.getElementById('searchInput');
       const clearSearchBtn = document.getElementById('clearSearchBtn');
       const levelBtns = document.querySelectorAll('.level-btn');
+      const packetsOnlyToggle = document.getElementById('packetsOnlyToggle');
       const autoScrollToggle = document.getElementById('autoScrollToggle');
       const timestampToggle = document.getElementById('timestampToggle');
       const wrapToggle = document.getElementById('wrapToggle');
@@ -420,7 +485,291 @@
         return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
       }
 
+      // --- ASCII & Hex Helpers for Raw Payloads ---
+      function bytesToAscii(bytes) {
+        return Array.from(bytes).map((b) => (b >= 32 && b <= 126 ? String.fromCharCode(b) : '.')).join('');
+      }
+
+      function extractPrintableRuns(bytes, minLen = 3) {
+        const runs = [];
+        let cur = '';
+        for (const b of bytes) {
+          if (b >= 32 && b <= 126) cur += String.fromCharCode(b);
+          else {
+            if (cur.length >= minLen) runs.push(cur);
+            cur = '';
+          }
+        }
+        if (cur.length >= minLen) runs.push(cur);
+        return runs;
+      }
+
+      function extractEmbeddedJson(asciiStr) {
+        const start = asciiStr.indexOf('{');
+        const end = asciiStr.lastIndexOf('}');
+        if (start === -1 || end <= start) return null;
+        const candidate = asciiStr.slice(start, end + 1);
+        try {
+          return JSON.parse(candidate);
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function buildHexAsciiRows(bytes, width = 16) {
+        const rows = [];
+        for (let off = 0; off < bytes.length; off += width) {
+          const slice = bytes.slice(off, off + width);
+          const hex = Array.from(slice).map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' ').padEnd(width * 3 - 1, ' ');
+          const ascii = bytesToAscii(slice);
+          rows.push(`${off.toString(16).padStart(4, '0').toUpperCase()}  ${hex}  |${ascii}|`);
+        }
+        return rows.join('\n');
+      }
+
+      // --- E12_ONWIRE Packet Parser & Decoder ---
+      function parseOnwireLine(plain) {
+        const idx = plain.indexOf('E12_ONWIRE:');
+        if (idx === -1) return null;
+        const tokens = plain.slice(idx + 'E12_ONWIRE:'.length).match(/[0-9A-Fa-f]{2}/g);
+        if (!tokens || tokens.length < 8) return null;
+        return Uint8Array.from(tokens.map((t) => parseInt(t, 16)));
+      }
+
+      function readU32LE(bytes, off) {
+        if (off + 4 > bytes.length) return null;
+        return new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, true);
+      }
+
+      function readI32LE(bytes, off) {
+        if (off + 4 > bytes.length) return null;
+        return new DataView(bytes.buffer, bytes.byteOffset + off, 4).getInt32(0, true);
+      }
+
+      function readF32LE(bytes, off) {
+        if (off + 4 > bytes.length) return null;
+        return new DataView(bytes.buffer, bytes.byteOffset + off, 4).getFloat32(0, true);
+      }
+
+      function decodeE12Packet(bytes) {
+        const magic0 = bytes[0], magic1 = bytes[1], wireLen = bytes[2], checksum = bytes[3];
+        const magicOk = magic0 === 0xEC && magic1 === (0xEC ^ 0xCE);
+
+        const seq = bytes[4], pktLen = bytes[5], flagsByte = bytes[6], cmdId = bytes[7];
+        const respExpected = Boolean(flagsByte & 0x01);
+        const isResponse = Boolean(flagsByte & 0x02);
+        const cmdName = E12_CMD_NAMES[cmdId] || `UNKNOWN_CMD(${cmdId})`;
+
+        const payload = bytes.slice(8);
+        const asciiAll = bytesToAscii(payload);
+        const printableRuns = extractPrintableRuns(payload);
+        const extractedJson = extractEmbeddedJson(asciiAll);
+
+        let decodedPayload = {
+          kind: 'raw',
+          bytesHex: Array.from(payload).map((b) => b.toString(16).padStart(2, '0').toUpperCase()).join(' '),
+          ascii: asciiAll,
+          printableRuns,
+          ...(extractedJson ? { extractedJson } : {}),
+        };
+
+        if (isResponse && payload.length === 4) {
+          const errVal = readU32LE(payload, 0);
+          decodedPayload = { kind: 'msg_err', err: errVal, status: errVal === 0 ? 'OK (0)' : `ERR (${errVal})` };
+        } else if (cmdId === 9 && payload.length >= 32) {
+          const type = payload[0], status = payload[1], src = payload[2], srcIndex = payload[3];
+          const ts = readU32LE(payload, 4);
+          const count = readU32LE(payload, 8);
+          const stateFlags = readU32LE(payload, 12) ?? 0;
+          const hasS = Boolean(stateFlags & 0x01);
+          const hasF = Boolean(stateFlags & 0x02);
+          const hasI = Boolean(stateFlags & 0x04);
+          const inUse = Boolean((stateFlags >>> 8) & 0x01);
+
+          let data = null;
+          if (hasF) data = { float: readF32LE(payload, 16) };
+          else if (hasI) data = { int32: readI32LE(payload, 16) };
+          else if (hasS) data = { string: new TextDecoder().decode(payload.slice(16, 32)).replace(/\0+$/, '') };
+
+          decodedPayload = {
+            kind: 'e12_log_evt_t',
+            type: `${EVT_NAMES[type] || 'EVT_' + type} (${type})`,
+            status: `${EVT_STATUS_NAMES[status] || 'STATUS_' + status} (${status})`,
+            src, srcIndex, ts_ms: ts, count,
+            flags: { s: hasS, f: hasF, i: hasI, in_use: inUse },
+            data,
+          };
+        } else if (cmdId === 17 && payload.length >= 12) {
+          decodedPayload = {
+            kind: 'msg_debug_blink',
+            on_ms: readU32LE(payload, 0),
+            off_ms: readU32LE(payload, 4),
+            count: readU32LE(payload, 8),
+          };
+        } else if (cmdId === 11 && payload.length >= 4) {
+          decodedPayload = { kind: 'msg_wakeup', ms: readU32LE(payload, 0) };
+        } else if (cmdId === 10 && payload.length >= 4) {
+          decodedPayload = { kind: 'msg_time', ms: readU32LE(payload, 0) };
+        } else if (cmdId === 5 && payload.length >= 4) {
+          const d = readU32LE(payload, 0) ?? 0;
+          decodedPayload = {
+            kind: 'msg_ctl',
+            type: (d & 1) ? 'analog' : 'digital',
+            op: (d & 2) ? 'WRITE' : 'READ',
+            response: Boolean(d & 4),
+            pin: (d >>> 8) & 0xFF,
+            value: (d >>> 16) & 0xFFFF,
+          };
+        }
+
+        return {
+          wireHead: {
+            magic: `${magic0.toString(16).padStart(2, '0').toUpperCase()} ${magic1.toString(16).padStart(2, '0').toUpperCase()}`,
+            magicValid: magicOk,
+            wireLen,
+            capturedBytes: bytes.length,
+            checksum: `0x${checksum.toString(16).padStart(2, '0').toUpperCase()}`,
+          },
+          header: { seq, pktLen, respExpected, isResponse, cmd: `${cmdName} (${cmdId})` },
+          payload: decodedPayload,
+          payloadBytes: payload,
+        };
+      }
+
+      function renderPayloadSection(p) {
+        const payloadBytes = p.payloadBytes || new Uint8Array();
+        const asciiDump = p.payload.ascii ?? bytesToAscii(payloadBytes);
+        const runs = p.payload.printableRuns ?? extractPrintableRuns(payloadBytes);
+        const jsonObj = p.payload.extractedJson ?? extractEmbeddedJson(asciiDump);
+        const hexAsciiTable = buildHexAsciiRows(payloadBytes);
+
+        lastAsciiDump = [
+          `ASCII: ${asciiDump}`,
+          runs.length ? `Runs: ${runs.join(' | ')}` : '',
+          jsonObj ? `JSON: ${JSON.stringify(jsonObj, null, 2)}` : '',
+          `Hex+ASCII:\n${hexAsciiTable}`,
+        ].filter(Boolean).join('\n\n');
+        copyAsciiBtn.disabled = false;
+
+        let modeContent = '';
+        if (payloadViewMode === 'ascii') {
+          modeContent = `
+            <div class="space-y-2">
+              <div class="rounded bg-[#0d1117] border border-slate-800 p-2 font-mono-term text-[11px] text-emerald-300 whitespace-pre-wrap break-all">${escapeHtml(asciiDump || '(empty)')}</div>
+              ${jsonObj ? `<div>
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-sky-300 mb-1">Parsed Embedded JSON</div>
+                <pre class="rounded bg-[#0d1117] border border-slate-800 p-2 font-mono-term text-[11px] text-slate-100 whitespace-pre-wrap break-all">${escapeHtml(JSON.stringify(jsonObj, null, 2))}</pre>
+              </div>` : ''}
+              ${runs.length ? `<div>
+                <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Printable Runs</div>
+                <div class="flex flex-wrap gap-1">${runs.map((r) => `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 font-mono-term text-[10px] text-amber-200">${escapeHtml(r)}</span>`).join('')}</div>
+              </div>` : ''}
+            </div>
+          `;
+        } else if (payloadViewMode === 'both') {
+          modeContent = `
+            <div class="space-y-2">
+              <pre class="rounded bg-[#0d1117] border border-slate-800 p-2 font-mono-term text-[10.5px] text-slate-200 whitespace-pre overflow-x-auto">${escapeHtml(hexAsciiTable || '(empty)')}</pre>
+              ${jsonObj ? `<pre class="rounded bg-[#0d1117] border border-slate-800 p-2 font-mono-term text-[11px] text-sky-200 whitespace-pre-wrap break-all">${escapeHtml(JSON.stringify(jsonObj, null, 2))}</pre>` : ''}
+            </div>
+          `;
+        } else {
+          const displayPayload = { ...p.payload };
+          delete displayPayload.bytesHex;
+          modeContent = `
+            <div class="space-y-2">
+              <pre class="font-mono-term text-[11px] text-slate-200 whitespace-pre-wrap break-all">${escapeHtml(JSON.stringify(p.payload, null, 2))}</pre>
+              <div class="rounded bg-[#0d1117] border border-slate-800 px-2 py-1.5 font-mono-term text-[11px] text-emerald-300 break-all">
+                <span class="text-slate-500 mr-1.5">ASCII:</span>${escapeHtml(asciiDump || '(empty)')}
+              </div>
+            </div>
+          `;
+        }
+
+        const tabCls = (m) => m === payloadViewMode
+          ? 'bg-sky-500/25 text-sky-200 border-sky-500/50'
+          : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200';
+
+        return `
+          <div class="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">Decoded Payload (${escapeHtml(p.payload.kind)})</div>
+              <div class="inline-flex rounded border border-slate-700 overflow-hidden text-[10px]">
+                <button type="button" data-pview="json" class="pview-btn px-1.5 py-0.5 border-r border-slate-700 cursor-pointer ${tabCls('json')}">JSON</button>
+                <button type="button" data-pview="ascii" class="pview-btn px-1.5 py-0.5 border-r border-slate-700 cursor-pointer ${tabCls('ascii')}">ASCII</button>
+                <button type="button" data-pview="both" class="pview-btn px-1.5 py-0.5 cursor-pointer ${tabCls('both')}">Hex+ASCII</button>
+              </div>
+            </div>
+            ${modeContent}
+          </div>
+        `;
+      }
+
+      function renderInspector(entry) {
+        if (!entry?.packet) return;
+        const p = entry.packet;
+        lastDecodedJson = JSON.stringify({
+          wireHead: p.wireHead,
+          header: p.header,
+          payload: p.payload,
+        }, null, 2);
+        copyDecodedBtn.disabled = false;
+        inspectorSubtitle.textContent = `${p.header.cmd} · seq=${p.header.seq} · ${p.wireHead.capturedBytes}B`;
+
+        const byteBadges = Array.from(entry.packetBytes).map((b, i) => {
+          const hex = b.toString(16).padStart(2, '0').toUpperCase();
+          const asc = b >= 32 && b <= 126 ? String.fromCharCode(b) : '.';
+          let cls = 'bg-slate-800 text-slate-300 border-slate-700';
+          if (i < 4) cls = 'bg-amber-500/15 text-amber-300 border-amber-500/40';
+          else if (i < 8) cls = 'bg-sky-500/15 text-sky-300 border-sky-500/40';
+          return `<span title="offset ${i} · ascii '${asc}'" class="px-1 py-0.5 rounded border text-[10px] ${cls}">${hex}</span>`;
+        }).join('');
+
+        inspectorBody.innerHTML = `
+          <div class="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-1.5">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-amber-300">On-Wire Header (e12_onwire_head_t)</div>
+            <div class="grid grid-cols-2 gap-y-1 font-mono-term text-[11px]">
+              <span class="text-slate-400">Magic</span>
+              <span class="${p.wireHead.magicValid ? 'text-emerald-300' : 'text-rose-300'}">${p.wireHead.magic} ${p.wireHead.magicValid ? '(OK)' : '(MISMATCH)'}</span>
+              <span class="text-slate-400">Wire Len</span>
+              <span>${p.wireHead.wireLen} (got ${p.wireHead.capturedBytes})</span>
+              <span class="text-slate-400">Checksum</span>
+              <span>${p.wireHead.checksum}</span>
+            </div>
+          </div>
+
+          <div class="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-1.5">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-sky-300">Packet Header (e12_header_t)</div>
+            <div class="grid grid-cols-2 gap-y-1 font-mono-term text-[11px]">
+              <span class="text-slate-400">Command</span>
+              <span class="text-slate-100 font-semibold">${escapeHtml(p.header.cmd)}</span>
+              <span class="text-slate-400">Seq</span>
+              <span>${p.header.seq}</span>
+              <span class="text-slate-400">Pkt Len</span>
+              <span>${p.header.pktLen}</span>
+              <span class="text-slate-400">Flags</span>
+              <span>${p.header.isResponse ? 'IS_RESPONSE' : 'REQUEST'}${p.header.respExpected ? ' + RESP_EXPECTED' : ''}</span>
+            </div>
+          </div>
+
+          ${renderPayloadSection(p)}
+
+          <div class="rounded-lg bg-slate-900 border border-slate-800 p-3 space-y-1.5">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Byte Map (Amber: Wire · Sky: Head · Slate: Payload)</div>
+            <div class="flex flex-wrap gap-1 font-mono-term">${byteBadges}</div>
+          </div>
+        `;
+
+        inspectorBody.querySelectorAll('.pview-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            payloadViewMode = btn.dataset.pview;
+            renderInspector(entry);
+          });
+        });
+      }
+
       function matchesFilters(entry) {
+        if (packetsOnly && !entry.packet) return false;
         if (activeLevelFilter !== 'ALL' && entry.level !== activeLevelFilter) return false;
         if (searchQuery && !entry.plain.toLowerCase().includes(searchQuery)) return false;
         return true;
@@ -428,9 +777,24 @@
 
       function createLineElement(entry) {
         const div = document.createElement('div');
-        div.className = 'log-line px-1 -mx-1 rounded-sm ' + (wrapToggle.checked ? 'whitespace-pre-wrap break-all' : 'whitespace-pre');
+        div.className = 'log-line px-1.5 -mx-1 rounded-sm ' +
+          (wrapToggle.checked ? 'whitespace-pre-wrap break-all' : 'whitespace-pre') +
+          (entry.packet ? ' packet-line' : '') +
+          (entry.id === selectedLogId ? ' packet-selected' : '');
+
         const tsPrefix = timestampToggle.checked ? `<span class="text-slate-500 select-none mr-2">[${entry.ts}]</span>` : '';
-        div.innerHTML = tsPrefix + entry.html;
+        if (entry.packet) {
+          const badge = `<span class="inline-block mr-1.5 px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 text-[10px] font-semibold">${escapeHtml(entry.packet.header.cmd)}</span>`;
+          div.innerHTML = tsPrefix + badge + entry.html;
+          div.addEventListener('click', () => {
+            selectedLogId = entry.id;
+            inspectorPanel.classList.remove('hidden');
+            renderInspector(entry);
+            reRenderAll();
+          });
+        } else {
+          div.innerHTML = tsPrefix + entry.html;
+        }
         return div;
       }
 
@@ -449,13 +813,18 @@
 
         const plain = stripAnsi(cleanRaw);
         const level = detectLogLevel(plain);
+        const packetBytes = parseOnwireLine(plain);
+        const packet = packetBytes ? decodeE12Packet(packetBytes) : null;
+
         const entry = {
           id: nextLogId++,
           raw: cleanRaw,
           plain,
           level,
           ts: formatLocalTime(new Date()),
-          html: formatLogLineHtml(cleanRaw, level)
+          html: formatLogLineHtml(cleanRaw, level),
+          packet,
+          packetBytes,
         };
 
         logs.push(entry);
@@ -586,7 +955,6 @@
         }
       }
 
-      // Render dedicated E12 command buttons
       function renderCommandDeck() {
         cmdGroupsEl.innerHTML = '';
         for (const group of E12_CMD_GROUPS) {
@@ -626,7 +994,9 @@
       let simTickMs = 1000;
       const SIM_SAMPLES = [
         () => `\x1b[32mI (${simTickMs}) e12_demo: Blink ON: 1000ms\x1b[0m`,
-        () => `\x1b[36mD (${simTickMs}) e12_client: CMD_PING ack\x1b[0m`,
+        () => 'E12_ONWIRE:EC 22 28 C4 23 24 01 09 01 00 00 00 6F BC 00 00 1C 00 00 00 04 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00',
+        () => 'E12_ONWIRE:EC 22 40 10 05 3C 01 06 01 00 00 00 00 7B 22 70 69 6E 22 3A 31 33 2C 22 6F 6E 5F 6D 73 22 3A 31 35 30 30 30 2C 22 6F 66 66 5F 6D 73 22 3A 31 30 30 30 7D 00 00 00 00',
+        () => 'E12_ONWIRE:EC 22 0C 20 23 08 02 09 00 00 00 00',
         () => `\x1b[33mW (${simTickMs}) bt_spp: TX congestion high\x1b[0m`,
         () => `\x1b[31mE (${simTickMs}) e12_client: OTA timeout\x1b[0m`,
       ];
@@ -662,7 +1032,7 @@
         const url = URL.createObjectURL(blob);
         const now = new Date();
         const pad = n => String(n).padStart(2, '0');
-        const fname = `esp32-spp-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.log`;
+        const fname = `e12-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.log`;
         const a = document.createElement('a');
         a.href = url; a.download = fname;
         document.body.appendChild(a); a.click(); document.body.removeChild(a);
@@ -673,13 +1043,36 @@
       connectBtn.addEventListener('click', connectSerial);
       disconnectBtn.addEventListener('click', disconnectSerial);
       toggleCmdDeckBtn.addEventListener('click', () => cmdDeck.classList.toggle('hidden'));
+      toggleInspectorBtn.addEventListener('click', () => inspectorPanel.classList.toggle('hidden'));
+      closeInspectorBtn.addEventListener('click', () => inspectorPanel.classList.add('hidden'));
+
+      copyAsciiBtn.addEventListener('click', () => {
+        if (!lastAsciiDump) return;
+        navigator.clipboard?.writeText(lastAsciiDump);
+        showToast('Copied ASCII payload view.', 'success');
+      });
+
+      copyDecodedBtn.addEventListener('click', () => {
+        if (!lastDecodedJson) return;
+        navigator.clipboard?.writeText(lastDecodedJson);
+        showToast('Copied decoded packet JSON.', 'success');
+      });
 
       simulateBtn.addEventListener('click', () => {
         if (isSimulating) { stopSimulation(); showToast('Log simulation stopped.', 'info'); }
         else { startSimulation(); showToast('Streaming simulated E12 logs.', 'info'); }
       });
 
-      clearBtn.addEventListener('click', () => { logs = []; logOutput.innerHTML = ''; updateStats(); });
+      clearBtn.addEventListener('click', () => {
+        logs = [];
+        selectedLogId = null;
+        lastDecodedJson = null;
+        lastAsciiDump = null;
+        copyAsciiBtn.disabled = true;
+        copyDecodedBtn.disabled = true;
+        logOutput.innerHTML = '';
+        updateStats();
+      });
       downloadBtn.addEventListener('click', downloadLogs);
 
       searchInput.addEventListener('input', () => {
@@ -700,6 +1093,11 @@
           levelBtns.forEach((b) => b.classList.toggle('bg-slate-700', b === btn));
           reRenderAll();
         });
+      });
+
+      packetsOnlyToggle.addEventListener('change', () => {
+        packetsOnly = packetsOnlyToggle.checked;
+        reRenderAll();
       });
 
       timestampToggle.addEventListener('change', reRenderAll);

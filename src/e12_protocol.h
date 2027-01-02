@@ -685,9 +685,10 @@ class e12 {
   /**
    * @brief Prints the contents of the buffer.
    * @param buf Pointer to the buffer
+   * @param flag If true (read), false (send)
    * @return 0 on success, non-zero on failure
    */
-  virtual int print_buffer(e12_onwire_t* buf) { return 0; }
+  virtual int print_buffer(e12_onwire_t* buf, bool flag) { return 0; }
 
   /**
    * @brief allows READ state of any valid pin

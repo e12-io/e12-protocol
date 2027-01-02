@@ -128,7 +128,7 @@ class e12_arduino : public e12 {
    * @param buf 
    * @return int 
    */
-  virtual int print_buffer(e12_onwire_t* buf);
+  virtual int print_buffer(e12_onwire_t* buf, bool flag);
 };
 
 #endif

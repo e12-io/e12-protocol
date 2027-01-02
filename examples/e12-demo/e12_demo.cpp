@@ -172,7 +172,7 @@ int e12_demo::log(uint8_t type, uint8_t status, uint32_t ts, void* data) {
       evt->i_data = ctl_log->value;
     } break;
   }
-  send(get_request(e12_cmd_t::CMD_LOG, true, evt), true);
+  send(get_request(e12_cmd_t::CMD_LOG, false, evt), true);
   evt->in_use = false;
   return 0;
 };
@@ -201,7 +201,7 @@ uint32_t e12_demo::demo() {
     } break;
     case E12_SEND_INFO: {
       E12_PRINTLN("Executing: Publishing vmcu info");
-      send(get_request(e12_cmd_t::CMD_INFO), true);
+      send(get_request(e12_cmd_t::CMD_INFO, false), true);
     } break;
     case E12_GET_TIME: {
       E12_PRINTLN("Executing: Requesting TIME from e12 node");

@@ -158,7 +158,7 @@ class e12_esp32_node : public e12 {
    * @param buf Pointer to the buffer
    * @return 0 on success, non-zero on failure
    */
-  virtual int print_buffer(e12_onwire_t* buf);
+  virtual int print_buffer(e12_onwire_t* buf, bool flag);
 };
 
 #endif
